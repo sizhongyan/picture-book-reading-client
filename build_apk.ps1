@@ -10,11 +10,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
 
 $sourceWeb = Join-Path $PSScriptRoot "web"
+$manifestPatchScript = Join-Path $PSScriptRoot "tools\patch_android_manifest.py"
 $buildTools = Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools\35.0.0"
 $zipalign = Join-Path $buildTools "zipalign.exe"
 $apksigner = Join-Path $buildTools "apksigner.bat"
 
-foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $zipalign, $apksigner, $Keystore)) {
+foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $manifestPatchScript, $zipalign, $apksigner, $Keystore)) {
     if (-not (Test-Path -LiteralPath $required)) {
         throw "缺少构建所需文件：$required"
     }
@@ -30,6 +31,11 @@ $signed = Join-Path $tempRoot "signed.apk"
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath $OriginalApk -Destination $originalZip
 tar -xf $originalZip -C $stage
+
+# The new service is served over plain HTTP. Android WebView blocks it unless
+# the application manifest explicitly enables cleartext traffic.
+python $manifestPatchScript (Join-Path $stage "AndroidManifest.xml")
+if ($LASTEXITCODE -ne 0) { throw "启用 Android HTTP 明文访问失败" }
 
 $public = Join-Path $stage "assets\public"
 Copy-Item -Path (Join-Path $sourceWeb "*") -Destination $public -Recurse -Force
@@ -100,6 +106,7 @@ Copy-Item -LiteralPath $signed -Destination $OutputApk -Force
 if ($LASTEXITCODE -ne 0) { throw "APK 签名验证失败" }
 
 Write-Output "构建完成：$OutputApk"
+
 
 
 

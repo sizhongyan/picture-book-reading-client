@@ -12,7 +12,7 @@ js/ble-status.js           124
 js/config.js                24
 js/device-controller.js     77
 js/server-settings.js       22
-js/sse-client.js           189
+js/sse-client.js           218
 js/state.js                 81
 js/types.js                 53
 js/ui.js                   133

@@ -86,4 +86,19 @@ npm run test:switch
 
 ## 当前客户端版本
 
-`2.0.0-20261125`
+`2.1.0-20261201`
+
+## 新服务端地址
+
+客户端默认服务端地址已更新为：
+
+```text
+http://47.102.199.230:7860
+```
+
+该服务是明文 HTTP。Android 构建脚本会向二进制 Manifest 写入
+`android:usesCleartextTraffic="true"`，否则 WebView 会拦截请求。
+
+服务端还必须返回 CORS 响应头。当前服务端的 OPTIONS 预检返回 405，浏览器会
+直接阻止 SSE 并让客户端持续显示重连。可直接使用的 FastAPI 中间件见
+[`server_cors/cors_patch.py`](server_cors/cors_patch.py)。

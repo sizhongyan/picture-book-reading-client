@@ -3,9 +3,9 @@
  * @module config
  */
 
-export const APPLICATION_BUILD_ID = "2.0.0-20261125";
+export const APPLICATION_BUILD_ID = "2.1.0-20261201";
 export const DEFAULT_SERVER_BASE_URL =
-  "https://jerrywumodelscope-picture-book-reading-server.ms.show";
+  "http://47.102.199.230:7860";
 
 export const BLE_DEVICE_NAME_PREFIX = "PicBook";
 export const BLE_SERVICE_UUID =

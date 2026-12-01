@@ -18,6 +18,27 @@ import { appendLog, setSseStatus } from "./ui.js";
 
 /** @typedef {import("./types.js").ServerEvent} ServerEvent */
 
+let consecutiveReconnectCount = 0;
+
+/**
+ * Converts browser network failures into actionable SSE diagnostics.
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function describeSseConnectionError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    error instanceof TypeError ||
+    /failed to fetch|networkerror|cors|cleartext/i.test(message)
+  ) {
+    return (
+      "网络请求被浏览器安全策略拦截。请确认服务端已配置 CORS，" +
+      "且 Android 客户端允许访问 HTTP 服务"
+    );
+  }
+  return message;
+}
+
 /**
  * Delays asynchronous SSE reconnect attempts.
  * @param {number} delayMilliseconds
@@ -147,6 +168,7 @@ function processSseLine(line, sseBaseUrl) {
  */
 export async function startSseSubscription(deviceId) {
   applicationState.sseAbortController?.abort();
+  consecutiveReconnectCount = 0;
   const abortController = new AbortController();
   applicationState.sseAbortController = abortController;
   const signal = abortController.signal;
@@ -162,6 +184,9 @@ export async function startSseSubscription(deviceId) {
     try {
       const response = await fetch(subscriptionUrl, {
         method: "POST",
+        mode: "cors",
+        cache: "no-store",
+        credentials: "omit",
         headers: { Accept: "text/event-stream" },
         signal,
       });
@@ -176,6 +201,7 @@ export async function startSseSubscription(deviceId) {
       }
       if (!response.ok) throw new Error(`HTTP 状态码 ${response.status}`);
 
+      consecutiveReconnectCount = 0;
       setSseStatus("connected", "SSE 监听中");
       appendLog(
         `✅ [SSE 订阅成功]: 正在监听设备 [${deviceId}]`,
@@ -194,9 +220,14 @@ export async function startSseSubscription(deviceId) {
       }
     } catch (error) {
       if (signal.aborted) break;
-      setSseStatus("disconnected", "重连中...");
+      consecutiveReconnectCount += 1;
+      const description = describeSseConnectionError(error);
+      setSseStatus(
+        "disconnected",
+        description.includes("CORS") ? "网络/CORS受阻" : "重连中...",
+      );
       appendLog(
-        `⚠️ [SSE 断开]: ${error.message}，3 秒后重连...`,
+        `⚠️ [SSE 第 ${consecutiveReconnectCount} 次失败]: ${description}`,
         "warn",
       );
       await wait(SSE_RECONNECT_DELAY_MILLISECONDS);

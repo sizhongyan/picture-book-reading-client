@@ -187,6 +187,15 @@ async function main() {
         "https://example.com/picbook/api/v1/audio/abc/4",
       `子路径 audio_url 解析错误：${resolvedUrls.subPath}`,
     );
+    const corsDescription = await page.evaluate(() => {
+      return window.__testModules.sseClient.describeSseConnectionError(
+        new TypeError("Failed to fetch"),
+      );
+    });
+    assert(
+      corsDescription.includes("CORS"),
+      `CORS 网络错误没有明确提示：${corsDescription}`,
+    );
     assert(pageErrors.length === 0, `页面异常：${pageErrors.join(" | ")}`);
 
     console.log(JSON.stringify({
@@ -196,6 +205,7 @@ async function main() {
         "迟到下载结果不会回流",
         "book_swap_event 清空旧书音频",
         "相对 audio_url 按 SSE base URL 解析",
+        "网络或 CORS 失败给出可操作提示",
       ],
       pageErrors,
     }, null, 2));

@@ -21,8 +21,8 @@ The refactored client separates:
 ## File limits
 
 All application source files are below 300 lines. The largest production file
-is `web/js/audio-workers.js`, which contains the two asynchronous workers and
-their lifecycle handling.
+is `web/js/sse-client.js`, which contains SSE parsing, reconnect handling, and
+actionable CORS diagnostics.
 
 ## Behavior preserved
 
