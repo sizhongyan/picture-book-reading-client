@@ -1,10 +1,11 @@
 {
   "name": "picture-book-companion-fixed",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "scripts": {
     "test": "node tests/page_turn_test.js",
     "test:switch": "node tests/book_switch_test.js",
+    "test:live-sse": "node tests/live_sse_test.js",
     "capture": "node tests/capture_interface.js"
   },
   "devDependencies": {

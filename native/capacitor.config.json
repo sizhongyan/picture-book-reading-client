@@ -1,0 +1,9 @@
+{
+  "appId": "com.liujiarui.picbook",
+  "appName": "绘本智能伴读",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

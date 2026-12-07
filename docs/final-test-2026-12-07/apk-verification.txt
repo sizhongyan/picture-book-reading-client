@@ -1,0 +1,14 @@
+APK:
+C:\Users\刘佳瑞\Desktop\绘本智能伴读_最终调试版_v2.2_2026-12-07.apk
+
+Size: 3,998,183 bytes
+SHA-256: 93BE84EAB99A65FEC1663B2DC1688E109F258344DD388B0322D660B78BCCE767
+
+apksigner verify: Verifies
+APK Signature Scheme v2: true
+APK Signature Scheme v3: true
+zipalign -c -v 4: Verification succesful
+adb install -r: Success
+Application data clear: Success
+MainActivity: started
+SSE test: SSE 监听中

@@ -11,11 +11,12 @@ Add-Type -AssemblyName System.IO.Compression
 
 $sourceWeb = Join-Path $PSScriptRoot "web"
 $manifestPatchScript = Join-Path $PSScriptRoot "tools\patch_android_manifest.py"
+$capacitorConfig = Join-Path $PSScriptRoot "native\capacitor.config.json"
 $buildTools = Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools\35.0.0"
 $zipalign = Join-Path $buildTools "zipalign.exe"
 $apksigner = Join-Path $buildTools "apksigner.bat"
 
-foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $manifestPatchScript, $zipalign, $apksigner, $Keystore)) {
+foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $manifestPatchScript, $capacitorConfig, $zipalign, $apksigner, $Keystore)) {
     if (-not (Test-Path -LiteralPath $required)) {
         throw "缺少构建所需文件：$required"
     }
@@ -36,6 +37,10 @@ tar -xf $originalZip -C $stage
 # the application manifest explicitly enables cleartext traffic.
 python $manifestPatchScript (Join-Path $stage "AndroidManifest.xml")
 if ($LASTEXITCODE -ne 0) { throw "启用 Android HTTP 明文访问失败" }
+
+# The local WebView origin must also be HTTP. If Capacitor uses its default
+# https://localhost origin, it treats the HTTP API as blocked mixed content.
+Copy-Item -LiteralPath $capacitorConfig -Destination (Join-Path $stage "assets\capacitor.config.json") -Force
 
 $public = Join-Path $stage "assets\public"
 Copy-Item -Path (Join-Path $sourceWeb "*") -Destination $public -Recurse -Force

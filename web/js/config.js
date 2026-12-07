@@ -3,7 +3,7 @@
  * @module config
  */
 
-export const APPLICATION_BUILD_ID = "2.1.0-20261201";
+export const APPLICATION_BUILD_ID = "2.2.0-20261207";
 export const DEFAULT_SERVER_BASE_URL =
   "http://47.102.199.230:7860";
 

@@ -1,0 +1,18 @@
+Server: http://47.102.199.230:7860
+Origin: http://localhost
+
+Heartbeat:
+HTTP/1.1 201
+Access-Control-Allow-Origin: *
+
+OPTIONS preflight:
+HTTP/1.1 200 OK
+access-control-allow-origin: *
+access-control-allow-methods: DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, QUERY
+access-control-allow-headers: content-type,accept
+
+SSE:
+HTTP/1.1 200
+content-type: text/event-stream; charset=utf-8
+cache-control: no-store
+x-accel-buffering: no

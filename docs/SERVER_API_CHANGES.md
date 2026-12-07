@@ -36,3 +36,7 @@ These two calls are made by the development board, not the phone client.
 `build_apk.ps1` patches the compiled manifest so
 `android:usesCleartextTraffic="true"`. Without this setting, Android WebView
 rejects the new HTTP base URL with `ERR_CLEARTEXT_NOT_PERMITTED`.
+
+The Capacitor web origin is also configured as `http://localhost`. Changing
+only the manifest is insufficient because an HTTPS local WebView origin treats
+the HTTP API as blocked mixed content.

@@ -173,20 +173,20 @@ def main():
     heading(doc, "1. 结论摘要")
     note(
         doc,
-        "必须立即修改：",
-        "当前服务端没有返回 CORS 响应头，OPTIONS 预检返回 405。手机 WebView 从本地页面请求 "
-        "http://47.102.199.230:7860 时属于跨域请求，浏览器会在读取 SSE 前拦截响应，"
-        "因此客户端一直显示“重连中……”。",
-        "FFF1F2",
-        RED,
+        "已完成修改：",
+        "服务端已经补充 CORS 并重启。OPTIONS 预检当前返回 200，心跳和 SSE 响应均包含 "
+        "Access-Control-Allow-Origin。客户端 v2.2 也解决了 Android 明文 HTTP 和 "
+        "HTTPS 本地页面访问 HTTP API 的 mixed-content 限制。",
+        "ECFDF5",
+        GREEN,
     )
     table(
         doc,
-        ["检查项", "当前结果", "结论"],
+        ["检查项", "最终结果", "结论"],
         [
             ("心跳 POST /statuses", "201", "服务本身运行正常"),
-            ("OPTIONS 预检", "405 Method Not Allowed", "必须修改"),
-            ("Access-Control-Allow-Origin", "缺失", "必须修改"),
+            ("OPTIONS 预检", "200 OK", "通过"),
+            ("Access-Control-Allow-Origin", "*", "通过"),
             (
                 "SSE Content-Type",
                 "text/event-stream; charset=utf-8",
@@ -234,7 +234,7 @@ def main():
         "ERR_CLEARTEXT_NOT_PERMITTED。v2.1 客户端已通过构建脚本将该属性改为 true。",
     )
 
-    heading(doc, "3. 服务端必须修改的项目")
+    heading(doc, "3. 服务端已实施的修改")
     heading(doc, "3.1 添加 FastAPI CORS 中间件", 2)
     body(
         doc,
@@ -576,9 +576,9 @@ curl -i -N -X POST \
     note(
         doc,
         "最终判定：",
-        "服务端添加 CORS 中间件并重启后，才可认为“重连中……”问题完成修复。"
-        "客户端 v2.1 已解决 Android 明文 HTTP 并提供明确的 CORS 错误提示，"
-        "但不能替代服务端返回跨域许可。",
+        "服务端 CORS、客户端 Android 明文 HTTP 和 Capacitor HTTP origin 均已修正。"
+        "v2.2 APK 已清除旧数据后重新安装，并通过真实服务端的 SSE 连接测试；"
+        "界面从“重连中……”成功进入“SSE 监听中”。",
         "ECFDF5",
         GREEN,
     )

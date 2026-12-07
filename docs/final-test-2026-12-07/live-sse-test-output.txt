@@ -1,0 +1,23 @@
+Command:
+npm run test:live-sse
+
+Result:
+PASS
+
+Server:
+http://47.102.199.230:7860
+
+Test device:
+final_sse_1796642460324
+
+Observed status:
+SSE 监听中
+
+Relevant client logs:
+[19:21:01] 客户端构建: 2.2.0-20261207
+[19:21:02] 服务端地址: 已保存 http://47.102.199.230:7860
+[19:21:02] SSE 订阅: 正在连接 POST
+[19:21:02] SSE 订阅成功: 正在监听设备
+
+Page errors:
+none

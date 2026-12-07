@@ -86,7 +86,7 @@ npm run test:switch
 
 ## 当前客户端版本
 
-`2.1.0-20261201`
+`2.2.0-20261207`
 
 ## 新服务端地址
 
@@ -97,8 +97,12 @@ http://47.102.199.230:7860
 ```
 
 该服务是明文 HTTP。Android 构建脚本会向二进制 Manifest 写入
-`android:usesCleartextTraffic="true"`，否则 WebView 会拦截请求。
+`android:usesCleartextTraffic="true"`，并把 Capacitor 本地页面 origin 设置为
+`http://localhost`，否则 HTTPS 本地页面请求 HTTP API 时仍会被判定为 mixed content。
 
-服务端还必须返回 CORS 响应头。当前服务端的 OPTIONS 预检返回 405，浏览器会
-直接阻止 SSE 并让客户端持续显示重连。可直接使用的 FastAPI 中间件见
+服务端还必须返回 CORS 响应头。本次服务端已启用 CORS，OPTIONS 预检当前返回
+200。可直接复用的 FastAPI 中间件见
 [`server_cors/cors_patch.py`](server_cors/cors_patch.py)。
+
+最终测试证据见
+[`docs/final-test-2026-12-07/FINAL_TEST_REPORT.md`](docs/final-test-2026-12-07/FINAL_TEST_REPORT.md)。
