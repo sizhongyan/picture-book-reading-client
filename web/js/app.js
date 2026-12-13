@@ -1,175 +1,223 @@
 // @ts-check
 
 /**
- * Application entry point. This module binds DOM controls to small feature
- * modules; page markup contains no inline JavaScript.
+ * Application entry point. Heavy processes are split into modules; this file
+ * only assembles dependencies and binds user-facing controls.
  * @module app
  */
 
-import { clearAllAudioCache } from "./audio-cache.js";
-import { provisionBoardWifi, switchBoardBook } from "./ble-commands.js";
+import { ApiClient } from "./api-client.js";
+import { AudioPlayer } from "./audio-player.js";
+import { CameraController } from "./camera-controller.js";
 import {
   APPLICATION_BUILD_ID,
-  APPLICATION_BUILD_STORAGE_KEY,
+  DEFAULT_SERVER_BASE_URL,
+  OCR_MODEL_DEFINITIONS,
+  OCR_MODEL_PROFILE,
 } from "./config.js";
-import {
-  connectBoardAndSubscribe,
-  connectManually,
-  disconnectBoard,
-} from "./device-controller.js";
-import { saveServerBaseUrl } from "./server-settings.js";
-import { startSseSubscription } from "./sse-client.js";
-import { applicationState } from "./state.js";
-import {
-  appendLog,
-  clearLogs,
-  setBleCommandStatus,
-  setServerBaseUrlInput,
-} from "./ui.js";
+import { ContentRepository } from "./content-loader.js";
+import { loadModel } from "./model-cache.js";
+import { OcrEngine } from "./ocr-engine.js";
+import * as ui from "./workflow-ui.js";
+import { WorkflowController } from "./workflow-controller.js";
+import { initializeWordSegmenter } from "./word-frequency.js";
+
+/** @type {WorkflowController|null} */
+let workflowController = null;
+/** @type {AudioPlayer|null} */
+let audioPlayer = null;
+/** @type {OcrEngine|null} */
+let ocrEngine = null;
+/** @type {Promise<void>|null} */
+let modelInitializationPromise = null;
+/** @type {Promise<void>|null} */
+let cameraInitializationPromise = null;
 
 /**
- * Reads a required input value.
- * @param {string} elementId
- * @returns {string}
- */
-function readInputValue(elementId) {
-  const input = /** @type {HTMLInputElement} */ (
-    document.getElementById(elementId)
-  );
-  return input.value;
-}
-
-/**
- * Clears and resets an input value.
- * @param {string} elementId
+ * @param {number} loadedBytes
+ * @param {number} totalBytes
  * @returns {void}
  */
-function clearInputValue(elementId) {
-  const input = /** @type {HTMLInputElement} */ (
-    document.getElementById(elementId)
-  );
-  input.value = "";
+function updateModelDownloadProgress(loadedBytes, totalBytes) {
+  ui.setModelProgress(loadedBytes, totalBytes);
 }
 
-/** @returns {void} */
-function handleScanButtonClick() {
-  void connectBoardAndSubscribe();
-}
-
-/** @returns {void} */
-function handleManualSubscriptionClick() {
-  connectManually(readInputValue("manualDeviceIdInput"));
-}
-
-/** @returns {void} */
-function handleServerSaveClick() {
+/**
+ * Downloads cached models once, initializes OCR, and ensures TLS warm-up.
+ * @returns {Promise<void>}
+ */
+async function initializeOcrModels() {
+  if (modelInitializationPromise) return modelInitializationPromise;
+  modelInitializationPromise = runModelInitialization();
   try {
-    const normalizedUrl = saveServerBaseUrl(
-      readInputValue("serverBaseUrlInput"),
+    await modelInitializationPromise;
+  } catch (error) {
+    modelInitializationPromise = null;
+    throw error;
+  }
+}
+
+/**
+ * @returns {Promise<void>}
+ */
+async function runModelInitialization() {
+  if (!ocrEngine || !workflowController) return;
+  ui.setModelStatus(`准备 ${OCR_MODEL_PROFILE}`, "pending");
+  const modelBuffers = [];
+  for (let index = 0; index < OCR_MODEL_DEFINITIONS.length; index += 1) {
+    const definition = OCR_MODEL_DEFINITIONS[index];
+    ui.setModelStatus(`加载模型 ${index + 1}/2 · ${definition.label}`);
+    const result = await loadModel(definition, updateModelDownloadProgress);
+    modelBuffers.push(result.buffer);
+    ui.appendLog(
+      result.cached
+        ? `⚡ ${definition.label} 已从本地缓存读取`
+        : `⬇️ ${definition.label} 下载完成并已缓存`,
+      "info",
     );
-    setServerBaseUrlInput(normalizedUrl);
-    appendLog(`🔧 [服务端地址]: 已保存 ${normalizedUrl}`, "success");
-    if (applicationState.currentDeviceId) {
-      void startSseSubscription(applicationState.currentDeviceId);
-    }
-  } catch (error) {
-    appendLog(`❌ [服务端地址无效]: ${error.message}`, "error");
   }
-}
 
-/** @returns {Promise<void>} */
-async function handleWifiProvisionClick() {
-  const ssid = readInputValue("wifiSsidInput").trim();
-  const password = readInputValue("wifiPasswordInput");
-  try {
-    const deviceId = await provisionBoardWifi(ssid, password);
-    clearInputValue("wifiPasswordInput");
-    if (!applicationState.currentDeviceId) {
-      connectManually(deviceId);
-    }
-  } catch (error) {
-    setBleCommandStatus(`Wi-Fi 配置失败：${error.message}`, "error");
-    appendLog(`❌ [Wi-Fi 配置失败]: ${error.message}`, "error");
-  }
-}
-
-/** @returns {Promise<void>} */
-async function handleBookSwitchClick() {
-  try {
-    await switchBoardBook();
-  } catch (error) {
-    setBleCommandStatus(`换书失败：${error.message}`, "error");
-    appendLog(`❌ [换书失败]: ${error.message}`, "error");
-  }
-}
-
-/** @returns {void} */
-function handleDisconnectClick() {
-  void disconnectBoard();
-}
-
-/** @returns {void} */
-function handleClearAudioClick() {
-  clearAllAudioCache(true);
+  ui.setModelStatus("正在初始化 OCR 与分词引擎");
+  await initializeWordSegmenter();
+  await ocrEngine.initialize(modelBuffers[0], modelBuffers[1]);
+  ui.setModelProgress(1, 1);
+  ui.setModelStatus(`${OCR_MODEL_PROFILE} 已就绪`, "ready");
+  workflowController.markEngineReady();
+  ui.appendLog("✅ OCR 模型和 Jieba 分词引擎已就绪", "success");
 }
 
 /**
- * Binds buttons by element ID.
+ * @returns {Promise<void>}
+ */
+async function startCamera() {
+  if (!workflowController) return;
+  if (workflowController.camera.stream) return;
+  ui.setCameraStatus("正在请求后置摄像头", "running");
+  try {
+    await workflowController.camera.start();
+    ui.setCameraStatus("摄像头已开启，请对准书页", "running");
+    workflowController.start();
+    ui.appendLog("📷 后置摄像头已开启", "success");
+  } catch (error) {
+    ui.setCameraStatus(`摄像头不可用：${error.message}`, "error");
+    ui.appendLog(`❌ 摄像头启动失败：${error.message}`, "error");
+  }
+}
+
+/**
+ * @returns {Promise<void>}
+ */
+async function ensureCamera() {
+  if (cameraInitializationPromise) return cameraInitializationPromise;
+  cameraInitializationPromise = startCamera();
+  try {
+    await cameraInitializationPromise;
+  } finally {
+    cameraInitializationPromise = null;
+  }
+}
+
+/**
  * @returns {void}
  */
-function bindButtonHandlers() {
+function handleStartButtonClick() {
+  void ensureCamera();
+  void initializeOcrModels().catch(handleModelInitializationError);
+}
+
+/**
+ * @param {unknown} error
+ * @returns {void}
+ */
+function handleModelInitializationError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  ui.setModelStatus(`模型加载失败：${message}`, "error");
+  ui.appendLog(`❌ 模型初始化失败：${message}`, "error");
+}
+
+/**
+ * @returns {void}
+ */
+function handleSwitchBookClick() {
+  workflowController?.switchBook();
+}
+
+/**
+ * @returns {void}
+ */
+function handleResumeAudioClick() {
+  void audioPlayer?.resume().catch((error) => {
+    ui.appendLog(`⚠️ 继续播放失败：${error.message}`, "warn");
+  });
+}
+
+/**
+ * @returns {void}
+ */
+function bindEvents() {
   document
-    .getElementById("buttonScanBle")
-    ?.addEventListener("click", handleScanButtonClick);
-  document
-    .getElementById("buttonSubscribeSse")
-    ?.addEventListener("click", handleManualSubscriptionClick);
-  document
-    .getElementById("buttonSaveServerUrl")
-    ?.addEventListener("click", handleServerSaveClick);
-  document
-    .getElementById("buttonProvisionWifi")
-    ?.addEventListener("click", handleWifiProvisionClick);
+    .getElementById("buttonStart")
+    ?.addEventListener("click", handleStartButtonClick);
   document
     .getElementById("buttonSwitchBook")
-    ?.addEventListener("click", handleBookSwitchClick);
+    ?.addEventListener("click", handleSwitchBookClick);
   document
-    .getElementById("buttonDisconnectBle")
-    ?.addEventListener("click", handleDisconnectClick);
-  document
-    .getElementById("buttonClearAudioCache")
-    ?.addEventListener("click", handleClearAudioClick);
+    .getElementById("buttonResumeAudio")
+    ?.addEventListener("click", handleResumeAudioClick);
   document
     .getElementById("buttonClearLogs")
-    ?.addEventListener("click", clearLogs);
+    ?.addEventListener("click", ui.clearLogs);
+  window.addEventListener("beforeunload", cleanupApplication);
 }
 
 /**
- * Clears browser caches when the embedded asset build changes.
  * @returns {void}
  */
-function invalidateCachesForNewBuild() {
-  const savedBuildId = localStorage.getItem(APPLICATION_BUILD_STORAGE_KEY);
-  if (savedBuildId === APPLICATION_BUILD_ID) return;
-  localStorage.setItem(APPLICATION_BUILD_STORAGE_KEY, APPLICATION_BUILD_ID);
-  if ("caches" in window) {
-    caches.keys().then((cacheNames) => {
-      for (const cacheName of cacheNames) void caches.delete(cacheName);
-    });
+function initializeApplication() {
+  const apiClient = new ApiClient(DEFAULT_SERVER_BASE_URL);
+  const audioElement = /** @type {HTMLAudioElement} */ (
+    document.getElementById("htmlAudioPlayer")
+  );
+  const camera = new CameraController(
+    /** @type {HTMLVideoElement} */ (document.getElementById("cameraVideo")),
+    /** @type {HTMLCanvasElement} */ (
+      document.getElementById("cameraOverlay")
+    ),
+  );
+  const contentRepository = new ContentRepository(apiClient);
+  ocrEngine = new OcrEngine();
+  audioPlayer = new AudioPlayer(audioElement, apiClient, ui.setAudioState);
+  workflowController = new WorkflowController({
+    camera,
+    ocrEngine,
+    apiClient,
+    contentRepository,
+    audioPlayer,
+    ui,
+  });
+
+  const serverAddress = document.getElementById("serverAddressText");
+  if (serverAddress) {
+    serverAddress.textContent = new URL(DEFAULT_SERVER_BASE_URL).host;
   }
+  bindEvents();
+  ui.setOcrTexts([]);
+  ui.setAudioState(audioPlayer.getState());
+  ui.appendLog(`🔖 客户端构建 ${APPLICATION_BUILD_ID}`, "info");
+  ui.appendLog(`🌐 API 固定使用 ${DEFAULT_SERVER_BASE_URL}`, "info");
+
+  void apiClient.warmUp();
+  void initializeOcrModels().catch(handleModelInitializationError);
+  void ensureCamera();
 }
 
 /**
- * Initializes the standalone mobile client.
  * @returns {void}
  */
-export function initializeApplication() {
-  setServerBaseUrlInput(applicationState.serverBaseUrl);
-  bindButtonHandlers();
-  clearAllAudioCache(false);
-  invalidateCachesForNewBuild();
-  appendLog(`🔖 [客户端构建]: ${APPLICATION_BUILD_ID}`, "info");
-  appendLog("🚀 绘本智能伴读移动客户端已就绪。", "info");
+function cleanupApplication() {
+  workflowController?.camera.stop();
+  workflowController?.dispose();
+  audioPlayer?.dispose();
 }
 
 window.addEventListener("DOMContentLoaded", initializeApplication);

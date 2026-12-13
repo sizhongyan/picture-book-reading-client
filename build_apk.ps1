@@ -1,6 +1,6 @@
 ﻿param(
-    [string]$OriginalApk = "$env:USERPROFILE\Desktop\绘本智能伴读-v1.0.apk",
-    [string]$OutputApk = "$env:USERPROFILE\Desktop\绘本智能伴读_中期汇报交付\APK\绘本智能伴读-v1.1-翻页音频修复.apk",
+    [string]$OriginalApk = "$PSScriptRoot\build-input\picture-book-reading-client-v3-camera-base.apk",
+    [string]$OutputApk = "$env:USERPROFILE\Desktop\绘本智能伴读-拍照识别版-v3.0.apk",
     [string]$Keystore = "$env:USERPROFILE\.android\debug.keystore",
     [string]$KeyAlias = "androiddebugkey"
 )
@@ -10,13 +10,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
 
 $sourceWeb = Join-Path $PSScriptRoot "web"
-$manifestPatchScript = Join-Path $PSScriptRoot "tools\patch_android_manifest.py"
 $capacitorConfig = Join-Path $PSScriptRoot "native\capacitor.config.json"
 $buildTools = Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools\35.0.0"
 $zipalign = Join-Path $buildTools "zipalign.exe"
 $apksigner = Join-Path $buildTools "apksigner.bat"
 
-foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $manifestPatchScript, $capacitorConfig, $zipalign, $apksigner, $Keystore)) {
+foreach ($required in @($OriginalApk, (Join-Path $sourceWeb "index.html"), $capacitorConfig, $zipalign, $apksigner, $Keystore)) {
     if (-not (Test-Path -LiteralPath $required)) {
         throw "缺少构建所需文件：$required"
     }
@@ -33,16 +32,19 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath $OriginalApk -Destination $originalZip
 tar -xf $originalZip -C $stage
 
-# The new service is served over plain HTTP. Android WebView blocks it unless
-# the application manifest explicitly enables cleartext traffic.
-python $manifestPatchScript (Join-Path $stage "AndroidManifest.xml")
-if ($LASTEXITCODE -ne 0) { throw "启用 Android HTTP 明文访问失败" }
-
-# The local WebView origin must also be HTTP. If Capacitor uses its default
-# https://localhost origin, it treats the HTTP API as blocked mixed content.
+# Both the local WebView origin and the API use HTTPS.
 Copy-Item -LiteralPath $capacitorConfig -Destination (Join-Path $stage "assets\capacitor.config.json") -Force
 
 $public = Join-Path $stage "assets\public"
+$resolvedPublic = [System.IO.Path]::GetFullPath($public)
+$resolvedStage = [System.IO.Path]::GetFullPath($stage)
+if (-not $resolvedPublic.StartsWith($resolvedStage, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "拒绝清理构建目录之外的 Web 资源：$resolvedPublic"
+}
+if (Test-Path -LiteralPath $public) {
+    Remove-Item -LiteralPath $public -Recurse -Force
+}
+New-Item -ItemType Directory -Path $public -Force | Out-Null
 Copy-Item -Path (Join-Path $sourceWeb "*") -Destination $public -Recurse -Force
 
 # 旧签名在改动资源后一定失效，apksigner 会生成新的 v2/v3 签名。

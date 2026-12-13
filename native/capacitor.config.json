@@ -3,7 +3,7 @@
   "appName": "绘本智能伴读",
   "webDir": "www",
   "server": {
-    "androidScheme": "http",
-    "cleartext": true
+    "androidScheme": "https",
+    "cleartext": false
   }
 }

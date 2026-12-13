@@ -1,108 +1,111 @@
 # Picture Book Reading Client
 
-绘本智能伴读 Android / WebView 客户端。项目使用原生 ES Modules 分层，
-`index.html` 只负责页面结构，交互、BLE、SSE、音频队列和状态管理分别位于独立模块中。
+绘本智能伴读 Android / WebView 客户端。3.0 版本按“摄像头实时 OCR、连续两帧稳定匹配、页面内容顺序加载、音频顺序下载播放”的工作流程重写。
 
-## 功能
+## 3.0 功能
 
-- 扫描 PicBook BLE 开发板并读取 Device ID
-- 保持并复用 BLE GATT 会话
-- 向开发板写入 Wi-Fi 配置
-- 发送 `switch_book` 并监听 `book_switch_status`
-- 常驻监听开发板 Status 和翻页失败原因
-- 订阅服务端 SSE
-- 严格按页次、场景和音频序号播放
-- 翻页和换书时停止旧音频、取消下载并清空双队列
-- 支持相对 `audio_url` 按 SSE base URL 解析
+- 启动后请求后置摄像头并显示实时画面
+- 首次下载 PP-OCRv6-Tiny 检测/识别模型，之后从 IndexedDB 缓存加载
+- 使用 Jieba WASM 分词、过滤标点并统计词频
+- 封面和书页候选 ID 必须连续两次相同才提交
+- 识别新书后读取封面页、场景和音频
+- 翻页稳定后先停止当前音频、取消旧下载并清空队列，再加载新页内容
+- 场景按 `index` 排序，音频按场景顺序和 `audio_ids` 顺序下载
+- 所有服务端请求固定使用 `https://gray.net.cn:7860`
+- 同一 origin 串行复用 HTTP/TLS 连接，降低二次请求延迟
+- Android 原生壳包含 `CAMERA` 权限，并允许 WebView 使用后置摄像头
 
-“无需开发板”的模拟心跳、手机拍照上传和测试入口已从正式客户端移除。
+## 工作流程
+
+```text
+摄像头画面
+  -> 最大边压缩至 960 px
+  -> PP-OCRv6-Tiny 识别文字
+  -> Jieba 分词并统计 wordFrequency
+  -> 画面压缩为 224x224 JPEG
+  -> cover-matches 或 page-matches
+  -> 连续两次相同 ID
+  -> GET book / page / scenes
+  -> 顺序下载音频
+  -> 顺序播放
+```
+
+匹配图片、文字数组和词频通过 `multipart/form-data` 同时提交。服务端在 `wordFrequency` 存在时优先使用词频。
 
 ## 目录
 
 ```text
 web/
-  index.html                 页面结构
-  css/app.css                全局样式
+  index.html                  页面结构
+  css/app.css                 手机与横屏布局
+  assets/ocr-worker.js        离线 OCR Worker
+  ort-wasm-simd-threaded.*    ONNX Runtime Web 运行文件
+  vendor/jieba/               Jieba WASM 分词器
   js/
-    app.js                   应用入口与 DOM 事件绑定
-    config.js                常量配置
-    state.js                 集中运行时状态
-    ui.js                    DOM 更新和日志
-    audio-cache.js           播放停止、Blob 与队列生命周期
-    audio-queue.js           音频优先级与队列插入
-    audio-url.js             相对音频 URL 解析
-    audio-workers.js         顺序下载与播放
-    ble-connection.js        BLE 会话、写入和通知订阅
-    ble-session-factory.js   BLE 设备发现与会话恢复
-    ble-status.js            BLE Status 路由和翻页诊断
-    ble-commands.js          Wi-Fi 配置与换书命令
-    device-controller.js     设备身份与 SSE 绑定
-    server-settings.js       服务端地址持久化
-    sse-client.js            SSE 接收和事件分发
-    types.js                 JSDoc 类型定义
-tests/                      浏览器自动化测试
-docs/                       架构说明和界面截图
+    app.js                    应用装配与启动
+    api-client.js             单一 HTTPS API 客户端
+    camera-controller.js      摄像头、捕获、OCR 框叠加
+    ocr-engine.js             OCR Worker 调度
+    model-cache.js            IndexedDB 模型缓存
+    word-frequency.js         Jieba 分词与词频
+    match-stability.js        连续两次稳定匹配
+    content-loader.js         书籍/页面/场景/音频顺序加载
+    audio-player.js           可取消的顺序下载与播放
+    workflow-controller.js    完整业务流程
+    workflow-ui.js            页面状态渲染
+    image-utils.js            224x224 压缩与画面指纹
+    config.js                 固定配置
+native/                       Capacitor 配置
+tests/                        单元、OCR、实时 API 测试
+docs/                         架构说明和最终联调证据
 ```
 
-## 代码规范
+## 本地运行
 
-- 业务模块均低于 300 行，硬上限 500 行
-- 使用可读的完整变量名和函数名
-- 导出函数带 JSDoc 参数、返回值与用途说明
-- 导入集中在文件顶部
-- 业务文件使用原生 ES Module，不写自执行函数
-- 页面不包含内联 JavaScript
-
-## 运行前端
-
-ES Modules 需要 HTTP 服务，不能直接双击 `index.html` 使用 `file://`。
+模型和 API 需要真实网络。ES Modules 不能通过 `file://` 运行：
 
 ```powershell
 cd web
 python -m http.server 8080
 ```
 
-打开 `http://127.0.0.1:8080/`。
+打开 `http://127.0.0.1:8080/`。浏览器首次使用摄像头时会请求权限。
 
 ## 测试
 
 ```powershell
 npm install
 npm test
-npm run test:switch
+npm run test:ocr
+npm run test:live-api
 ```
+
+测试覆盖稳定匹配、中文/英文分词、标点过滤、场景和音频顺序、224×224 压缩、HTTPS origin、真实 OCR 模型加载与 IndexedDB 缓存。
 
 ## 构建 APK
 
-构建脚本复用已验证的 Capacitor 原生壳，仅替换 `web` 资源：
+基础 APK 已通过二进制 Manifest 修补加入 `CAMERA` 权限。正式 Web 资源每次构建都会先清空旧资源再复制，避免旧 BLE 页面残留。
 
 ```powershell
-.\build_apk.ps1 `
-  -OriginalApk "C:\path\to\base.apk" `
-  -OutputApk ".\picture-book-reading-client.apk"
+python tools\patch_apk_camera_permission.py `
+  build-input\picture-book-reading-client-v2.0.apk `
+  build-input\picture-book-reading-client-v3-camera-base.apk
+
+.\build_apk.ps1
 ```
 
-需要 Android SDK Build-Tools 35.0.0 和 Android debug keystore。
-
-## 当前客户端版本
-
-`2.2.0-20261207`
-
-## 新服务端地址
-
-客户端默认服务端地址已更新为：
+默认输出：
 
 ```text
-http://47.102.199.230:7860
+C:\Users\刘佳瑞\Desktop\绘本智能伴读-拍照识别版-v3.0.apk
 ```
 
-该服务是明文 HTTP。Android 构建脚本会向二进制 Manifest 写入
-`android:usesCleartextTraffic="true"`，并把 Capacitor 本地页面 origin 设置为
-`http://localhost`，否则 HTTPS 本地页面请求 HTTP API 时仍会被判定为 mixed content。
+需要 Android SDK Build-Tools 35.0.0 和 `%USERPROFILE%\.android\debug.keystore`。
 
-服务端还必须返回 CORS 响应头。本次服务端已启用 CORS，OPTIONS 预检当前返回
-200。可直接复用的 FastAPI 中间件见
-[`server_cors/cors_patch.py`](server_cors/cors_patch.py)。
+## 实现说明
 
-最终测试证据见
-[`docs/final-test-2026-12-07/FINAL_TEST_REPORT.md`](docs/final-test-2026-12-07/FINAL_TEST_REPORT.md)。
+- 详细实现文档：[`docs/client-workflow-2026-12-13.md`](docs/client-workflow-2026-12-13.md)
+- 最终联调报告：[`docs/final-test-2026-12-13/FINAL_TEST_REPORT.md`](docs/final-test-2026-12-13/FINAL_TEST_REPORT.md)
+- 模拟器结果截图：[`docs/final-test-2026-12-13/emulator-camera-workflow-final.png`](docs/final-test-2026-12-13/emulator-camera-workflow-final.png)
+
+当前构建：`3.0.0-20261213`

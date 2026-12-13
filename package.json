@@ -1,14 +1,17 @@
 {
-  "name": "picture-book-companion-fixed",
+  "name": "picture-book-reading-client",
   "private": true,
-  "version": "2.2.0",
+  "version": "3.0.0",
   "scripts": {
-    "test": "node tests/page_turn_test.js",
-    "test:switch": "node tests/book_switch_test.js",
-    "test:live-sse": "node tests/live_sse_test.js",
+    "test": "node tests/workflow_test.js",
+    "test:ocr": "node tests/ocr_smoke_test.js",
+    "test:live-api": "node tests/live_api_test.js",
     "capture": "node tests/capture_interface.js"
   },
   "devDependencies": {
     "puppeteer-core": "^24.0.0"
+  },
+  "dependencies": {
+    "@isdk/nlp-jieba": "^2.2.2"
   }
 }
